@@ -6,7 +6,7 @@
 
 **Architecture:** `demo-backend` (FastAPI, PostgreSQL via SQLAlchemy 2 + psycopg 3 + Alembic) is the single evaluator: a pure `Decimal` recursive-descent parser behind `POST /calculations`, plus list, delete-one and clear-all routes, an in-process 120/min/IP limiter and the org error envelope. `demo-frontend` (React 19 + Vite + Tailwind 4) builds the expression string, calls the backend only through `src/api/`, and keeps the history list in `App` (through a `useHistory` hook called by `App`). Backend is built first because the frontend consumes its API.
 
-**Tech Stack:** Backend: Python 3.12+, FastAPI, Pydantic v2, pydantic-settings, SQLAlchemy 2, psycopg 3, Alembic, uv, pytest, ruff, PostgreSQL (docker-compose). Frontend: Node 24, React 19, Vite, TypeScript `~6.0`, Tailwind CSS 4, ESLint 10 + Prettier, Vitest + Testing Library.
+**Tech Stack:** Backend: Python 3.14, FastAPI, Pydantic v2, pydantic-settings, SQLAlchemy 2, psycopg 3, Alembic, uv, pytest, ruff, PostgreSQL (docker-compose). Frontend: Node 24, React 19, Vite, TypeScript `~6.0`, Tailwind CSS 4, ESLint 10 + Prettier, Vitest + Testing Library.
 
 **Spec:** `docs/specs/E2L-1-calculator-history-design.md` (in this repo, on this branch). Executors read it together with this plan. This plan follows the org conventions in `.claude/conventions/design/` (including `security/`) and the stack files `backend/python/fastapi` (rules `FAPI-01..13`) and `frontend/react` (rules `REACT-01..14`). Neither repo has a Project Context of its own.
 
@@ -14,7 +14,7 @@
 
 Every task's requirements implicitly include this section. Values are copied from the design.
 
-- Python `>=3.12`, uv with `uv.lock` committed, virtual env in `.venv`, ruff (`extend-exclude = ["docs"]`), pytest with `TestClient`. `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .` must pass.
+- Python `>=3.14` (pinned to 3.14 in `.python-version`; the design's floor is 3.12+, and 3.14 satisfies it, FAPI-01), uv with `uv.lock` committed, virtual env in `.venv`, ruff (`extend-exclude = ["docs"]`), pytest with `TestClient`. `uv run pytest -q`, `uv run ruff check .`, `uv run ruff format --check .` must pass.
 - Node 24, React 19, Vite, TypeScript `~6.0` with `"strict": true`, Tailwind CSS 4 (imported once in `src/index.css`), npm with committed `package-lock.json`. `npm run lint`, `npm test`, `npm run build` must pass.
 - No `eval`/`exec`. `docs_url`, `redoc_url`, `openapi_url` are `None`. Uvicorn runs with `--no-server-header`.
 - Limits: expression 1–200 characters from `0-9 . + - * / %`; each number at most 15 digits; results rounded half-even to 10 decimal places, trailing zeros removed, `-0` becomes `0`; `|result| >= 10^15` is refused (`RESULT_OUT_OF_RANGE`). Results are JSON strings.
@@ -87,7 +87,7 @@ Checked on their registries at plan time (all exist, established, normal release
 ### Task 1 [demo-backend]: Project scaffold and settings
 
 **Files:**
-- Create: `pyproject.toml`, `uv.lock` (generated), `.gitignore`, `.env.example`, `docker-compose.yml`, `docker/initdb/01-create-test-db.sql`, `app/__init__.py`, `app/config.py`, `tests/test_config.py`
+- Create: `pyproject.toml`, `.python-version`, `uv.lock` (generated), `.gitignore`, `.env.example`, `docker-compose.yml`, `docker/initdb/01-create-test-db.sql`, `app/__init__.py`, `app/config.py`, `tests/test_config.py`
 - Modify: `README.md` (currently one line; setup, run, test sections are completed in Task 7)
 
 **Interfaces:**
@@ -95,12 +95,14 @@ Checked on their registries at plan time (all exist, established, normal release
 
 - [ ] **Step 1: Create the tooling files and install dependencies**
 
+`.python-version` holds the single line `3.14` so `uv` creates `.venv` on Python 3.14 (commit it).
+
 `pyproject.toml` (the `dependencies` list is filled by `uv add`):
 ```toml
 [project]
 name = "demo-backend"
 version = "0.1.0"
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 dependencies = []
 
 [tool.ruff]
@@ -606,7 +608,7 @@ Expected: FAIL (405 on the delete paths, `AttributeError: soft_delete` in the re
 
 - [ ] **Step 3: Implement** the repository, service and router additions. A single-row delete is one `UPDATE ... WHERE id = :id AND deleted_at IS NULL` (parameterised through SQLAlchemy Core/ORM, never string-built) and checks the affected row count.
 
-- [ ] **Step 4: Finish `README.md`**: prerequisites (Python 3.12+, uv, Docker), `cp .env.example .env`, `docker compose up -d db`, `uv sync`, `uv run alembic upgrade head`, run `uv run uvicorn app.main:create_app --factory --no-server-header` (the `--factory` flag is required because the app is built in `create_app()`), test `uv run pytest -q`, lint `uv run ruff check . && uv run ruff format --check .`, and the endpoint list with the envelope. Mention that all routes are public by design (shared history, no login) and not for public internet exposure. Add a `THIRD_PARTY.md` line or README note keeping the `psycopg` LGPL-3.0 notice (OSS-28).
+- [ ] **Step 4: Finish `README.md`**: prerequisites (Python 3.14, uv, Docker), `cp .env.example .env`, `docker compose up -d db`, `uv sync`, `uv run alembic upgrade head`, run `uv run uvicorn app.main:create_app --factory --no-server-header` (the `--factory` flag is required because the app is built in `create_app()`), test `uv run pytest -q`, lint `uv run ruff check . && uv run ruff format --check .`, and the endpoint list with the envelope. Mention that all routes are public by design (shared history, no login) and not for public internet exposure. Add a `THIRD_PARTY.md` line or README note keeping the `psycopg` LGPL-3.0 notice (OSS-28).
 
 - [ ] **Step 5: Run the full backend checks**
 
