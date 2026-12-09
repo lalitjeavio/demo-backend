@@ -12,13 +12,14 @@
 - Come back later, or refresh the page, and find the history still there.
 
 **What they'll see**
-- A calculator with a two-line display: what was typed on top, the answer below in large text.
+- A calculator with a three-line display: what was typed on top, the answer below it in large text, and a small message line at the bottom. The message line always keeps its space, even when empty, so the display never jumps when a message appears.
 - Buttons for 0–9, decimal point, plus, minus, times, divide, percent, clear, backspace and equals.
 - A history list next to the calculator on wide screens and below it on phones. Newest entries come first, 20 at a time, with a "Show more" button.
 - Each history entry has "Use result", "Edit expression" and a delete button.
 - A "Clear history" button that asks "Delete all history? Yes / Cancel" first.
 - "No calculations yet" when the history is empty.
-- Plain messages when something goes wrong: "Can't divide by zero", "Invalid expression", "Number too large", "Can't reach the server, try again", "Too many requests, try again in a moment". What was typed stays on screen so it can be fixed.
+- While an answer is being worked out, the message line shows "Saving…".
+- Plain messages when something goes wrong: "Can't divide by zero", "Invalid expression", "Number too large", "Can't reach the server, try again", "Too many requests, try again in a moment". Calculator messages appear in the display's message line; history messages appear next to the history list. What was typed stays on screen so it can be fixed.
 
 **Rules and limits**
 - Times and divide are worked out before plus and minus, so 2 + 3 × 4 = 14.
@@ -45,6 +46,7 @@
 - Each history entry can be reused either as its answer or as the original calculation.
 - Answers are worked out on the server, so the calculator needs the server to be reachable to give an answer.
 - Deleting a single entry happens straight away; clearing the whole history asks for confirmation.
+- The display has three lines, with a fixed message line at the bottom for "Saving…" and error messages, so the layout never shifts (asked for in design review).
 
 ## Context
 
@@ -59,7 +61,7 @@ The ticket has no login. The org API security conventions expect every route to 
 | Order | Repo | What changes | Stack |
 |---|---|---|---|
 | 1 | demo-backend | New FastAPI + PostgreSQL service: evaluates expressions, saves successful calculations, and serves, deletes and clears history. Carries this design and the plan. | `. → FastAPI` |
-| 2 | demo-frontend | New React app: calculator keypad and display, history panel with reuse, delete and clear. Uses demo-backend's API. | `. → React` |
+| 2 | demo-frontend | New React app: calculator keypad and three-line display, history panel with reuse, delete and clear. Uses demo-backend's API. | `. → React` |
 
 ## Decisions made during design
 
@@ -79,6 +81,7 @@ The ticket has no login. The org API security conventions expect every route to 
 | D12 | UI behaviours (my call) | Keyboard support; input guards (single decimal point, operator replacement, unary minus after × ÷, % only after a number); digit after a result starts fresh, operator continues; single delete is immediate, clear-all is confirmed inline | — | Standard calculator behaviour; prevents most invalid input before it reaches the server. |
 | D13 | Local Postgres (my call) | `docker-compose.yml` in demo-backend runs Postgres for development and tests | SQLite for tests | Tests exercise the real database engine without a cloud service. |
 | D14 | History state (my call) | `App.tsx` holds the history list shared by the calculator and history features | A state store | REACT-03: local state first; only two features share it. |
+| D15 | Display layout (design review) | Three lines: expression, result in large text, and a fixed-height message line at the bottom for "Saving…" and calculator error messages | Two lines with messages in place of the result; previous calculation on a top line | The reviewer asked for a three-line display; a fixed message line keeps the layout steady when errors appear. A live answer while typing was ruled out: only the backend calculates (D7), so it would mean a request per keystroke against the 120/min limit (D8). |
 
 ## Architecture
 
@@ -156,7 +159,11 @@ Follows the `frontend/react` layout: Node 24, React 19, Vite, TypeScript `~6.0` 
 - `src/App.tsx`: composes the features and owns the history state: items, page, total and loading/error. It also creates the API client and passes it down (REACT-08). After a successful `=`, it prepends the new item. Responsive layout: side by side at `md` and wider, stacked below.
 - `src/calculator/`
   - `Calculator.tsx`: holds the expression, the last result, the error and the pending state. On `=` it calls `api.createCalculation` and disables `=` while the request is pending (REACT-07). It handles keyboard input: digits, `.`, `+ - * /`, `%`, Enter or `=`, Backspace and Escape.
-  - `Keypad.tsx`, `Display.tsx`: buttons and the two-line display. Results and errors appear in an `aria-live="polite"` region (REACT-09). The display shows `×` and `÷`.
+  - `Keypad.tsx`, `Display.tsx`: buttons and the three-line display (D15):
+    - line 1: the expression, shown with `×` and `÷`;
+    - line 2: the result in large text;
+    - line 3: the message line, always rendered at a fixed height and empty when there's nothing to say. It shows "Saving…" while `=` is pending and the mapped error message when a calculation fails.
+    - Lines 2 and 3 are an `aria-live="polite"` region (REACT-09).
   - `expressionInput.ts`: pure functions with no React:
     - `appendKey(state, key)` applies the input guards from D12, and the after-result rule (a digit starts fresh, an operator continues from the result).
     - `backspace(state)` and `clear()`.
@@ -197,14 +204,15 @@ Follows the `frontend/react` layout: Node 24, React 19, Vite, TypeScript `~6.0` 
 
 **CORS:** origins from `CORS_ALLOWED_ORIGINS`; methods `GET, POST, DELETE`; header `Content-Type`; no credentials; `X-Request-Id` exposed.
 
-**Frontend message mapping:** `DIVISION_BY_ZERO` → "Can't divide by zero"; `INVALID_EXPRESSION` and `VALIDATION_ERROR` → "Invalid expression"; `RESULT_OUT_OF_RANGE` → "Number too large"; `RATE_LIMITED` → "Too many requests, try again in a moment"; `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` and anything else → "Can't reach the server, try again". On the history side the same codes produce the same messages next to the list.
+**Frontend message mapping:** `DIVISION_BY_ZERO` → "Can't divide by zero"; `INVALID_EXPRESSION` and `VALIDATION_ERROR` → "Invalid expression"; `RESULT_OUT_OF_RANGE` → "Number too large"; `RATE_LIMITED` → "Too many requests, try again in a moment"; `NETWORK_ERROR`, `TIMEOUT`, `INTERNAL_ERROR` and anything else → "Can't reach the server, try again". On the calculator side they appear in the display's message line; on the history side the same codes produce the same messages next to the list.
 
 ## Data flow
 
 1. **Calculate:** the user types and presses `=`. `Calculator` converts the expression to ASCII and calls `POST /calculations`.
    - The backend applies the rate limit, validates the schema, evaluates with `expression.py` and inserts the row in one transaction, then returns 201.
    - The frontend shows the result, prepends the item to the history in `App`, and increments the total.
-   - On an error response the expression stays, the mapped message shows, and nothing is saved.
+   - While the request is pending, the display's message line shows "Saving…".
+   - On an error response the expression stays, the mapped message shows in the display's message line, and nothing is saved.
 2. **Load history:** on first render `App` calls `GET /calculations?page=1&pageSize=20`. "Show more" requests the next page and appends it, skipping any id already shown (an item prepended after the first load can shift the pages). "Show more" is hidden once `page ≥ totalPages`.
 3. **Use result / Edit expression:** client-side only. The calculator's state becomes the result as a fresh entry (so a following operator continues from it), or the expression converted to × ÷ for editing.
 4. **Delete one:** `DELETE /calculations/{id}`. On 204 or 404 the row is removed from the list and the total decremented, since 404 means it's already gone, perhaps deleted by another user of the shared history. Other errors show the mapped message and keep the row.
@@ -221,7 +229,7 @@ Follows the `frontend/react` layout: Node 24, React 19, Vite, TypeScript `~6.0` 
 - **Logging:** structured JSON with the request ID. Successful creations are logged at INFO with the calculation id (expressions hold no PII, but logs carry ids, not bodies). No secrets are ever logged; `DATABASE_URL` is never logged.
 - **Frontend:**
   - Every API call goes through `calculationsApi.ts` and fails into `ApiError`; there are no unhandled promise rejections.
-  - Errors are shown in the `aria-live` region with the mapped generic message.
+  - Calculator errors are shown with the mapped generic message in the display's message line, inside the `aria-live` region; history errors appear next to the list.
   - Buttons that trigger a request are disabled while it's pending.
   - A failed history load shows "Can't reach the server, try again" with a retry button in the history panel.
 
@@ -266,14 +274,15 @@ Vitest with Testing Library, using a fake API client passed in (REACT-08) and `a
   - ASCII and display mapping.
 - **Component tests (what the user sees):**
   - Keypad and keyboard input build the displayed expression.
-  - `=` calls the API with the ASCII expression and shows the result, and `=` is disabled while pending.
-  - Each error code shows its message and keeps the expression.
+  - The display renders three lines; the message line is present and keeps its space when empty.
+  - `=` calls the API with the ASCII expression and shows the result; while pending, `=` is disabled and the message line shows "Saving…".
+  - Each error code shows its message in the message line and keeps the expression.
   - History loads on start with date/time shown, "Show more" appends without duplicates, and the empty state appears when there are no entries.
   - "Use result" and "Edit expression" fill the calculator.
   - Delete removes the row, including when the API answers 404.
   - Clear asks for confirmation; Cancel keeps the list and Yes empties it.
   - A failed history load shows a retry option.
-  - The results region is `aria-live`.
+  - The result and message lines are an `aria-live` region.
 
 ## Out of scope
 
