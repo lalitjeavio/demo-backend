@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy.exc
 
+from app.calculations.schemas import MAX_PAGE
 from app.db import get_session
 
 
@@ -106,6 +107,15 @@ def test_get_defaults_and_bounds(make_client, seed_calculation):
         assert response.status_code == 400
         assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert client.get("/calculations?pageSize=100").status_code == 200
+
+
+def test_get_rejects_page_beyond_max_page_with_400_not_500(make_client):
+    client = make_client()
+    assert client.get(f"/calculations?page={MAX_PAGE}").status_code == 200
+    for query in (f"page={MAX_PAGE + 1}", "page=100000000000000000&pageSize=100"):
+        response = client.get(f"/calculations?{query}")
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
 
 
 def test_get_excludes_soft_deleted_rows(make_client, seed_calculation):

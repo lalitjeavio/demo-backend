@@ -11,6 +11,7 @@ MAX_EXPRESSION_LENGTH = 200
 EXPRESSION_PATTERN = r"^[0-9.+\-*/%]+$"
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
+MAX_PAGE = 1_000_000
 
 
 class CalculationCreate(BaseModel):
@@ -51,5 +52,5 @@ class Pagination(BaseModel):
 class ListQuery(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
-    page: int = Field(default=1, ge=1)
+    page: int = Field(default=1, ge=1, le=MAX_PAGE)
     page_size: int = Field(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE, alias="pageSize")
